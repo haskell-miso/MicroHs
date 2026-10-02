@@ -1,0 +1,5 @@
+./Error124.hs:6:10: error: stage mismatch: x is meta level, but is used at object level
+  |
+6 | f x = [| x |]
+  |          ^
+
