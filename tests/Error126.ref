@@ -1,0 +1,5 @@
+./Error126.hs:6:1: error: exception in compile time code: divide by zero
+  |
+6 | x = ~(codeInt (1 `div` length ""))
+  | ^
+

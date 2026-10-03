@@ -161,3 +161,6 @@ PerfCapture
 Staged1
 Staged2
 Staged3
+Staged4
+StagedInteger
+-                istaged.ref   -   istaged.in   --stdin -q

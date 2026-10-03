@@ -19,8 +19,7 @@ library base
     if flag(gmp)
       hs-source-dirs: gmp . libmhs
     else
-      -- Two-level type theory: the Integer written in Haskell is usable at compile time
-      hs-source-dirs: no-gmp . libmhs
+      hs-source-dirs: . libmhs
     exposed-modules:
         Control.Applicative
         Control.Arrow
