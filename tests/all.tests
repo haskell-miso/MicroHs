@@ -172,3 +172,4 @@ StagedInferInst
 LowInfer
 LowLambda
 LowFutamura
+LowFutamuraLazy
