@@ -170,3 +170,4 @@ Low3
 StagedInfer
 StagedInferInst
 LowInfer
+LowLambda
