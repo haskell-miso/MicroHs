@@ -173,3 +173,4 @@ LowInfer
 LowLambda
 LowFutamura
 LowFutamuraLazy
+LowFutamuraMonadic
