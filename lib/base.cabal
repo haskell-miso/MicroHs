@@ -192,6 +192,7 @@ library base
         Mhs.Text.ParserComb
         Mhs.Text.PrettyPrint.HughesPJLite
         Mhs.Text.PrettyPrint.HughesPJLiteClass
+        Mhs.StaticPtr
         Numeric
         Numeric.FormatFloat
         Numeric.Natural
