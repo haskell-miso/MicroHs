@@ -141,3 +141,4 @@ RnfNoErr
 DerivingBuiltin  - - -
 -                itest.ref   -   itest.in   --stdin -q
 StaticPtr
+StaticPtrPoly
