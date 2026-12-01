@@ -12,6 +12,10 @@
 Hello
 # IOTest        IOTest.ref
 Serdes
+SerdesDescr
+Reflect
+Extract
+FullLaziness
 StringTest
 LargeGetLine
 ListTest
@@ -27,6 +31,7 @@ RecordBind
 LitMatch
 Word
 Integer
+FromIntegral
 Enum
 MutRec
 LocalPoly
@@ -82,6 +87,7 @@ OrPat
 PartRed
 PatSyn
 Coerce
+Roles
 PatBind
 NumUnder
 LocalFix
@@ -127,5 +133,6 @@ ExtraComma
 InterleaveIO
 CreateDir
 IOEFileName
+RnfNoErr
 DerivingBuiltin  - - -
 -                itest.ref   -   itest.in   --stdin -q
