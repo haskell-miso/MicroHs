@@ -1,0 +1,5 @@
+./Error122.hs:6:1: error: stage mismatch: the type Code Int is meta level, but is used at object level
+  |
+6 | g c = [| [| 1 |] |]
+  | ^
+

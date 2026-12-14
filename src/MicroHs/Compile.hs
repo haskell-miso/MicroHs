@@ -47,6 +47,7 @@ import qualified MicroHs.IdentMap as M
 import MicroHs.List
 import MicroHs.Package
 import MicroHs.Parse
+import MicroHs.Stage
 import MicroHs.StateIO
 import MicroHs.SymTab
 import MicroHs.TCMonad(TCState)
@@ -274,12 +275,35 @@ compileModuleP flags impt mdl@(EModule _ _ defs) = do
     liftIO $ putStrLn $ "type checked:\n" ++ showTModule showEDefs tmdl ++ "-----\n"
   let
     dmdl = desugar flags tmdl
+  -- Two-level type theory: run the compile time (meta level) computations
+  -- in the object level definitions, and separate out the meta level definitions.
+  -- The splices are run by the runtime system, which needs all the code they can
+  -- reach, so the real modules of the boot modules have to be there.
+  let needRun = any (hasSplice . snd) (tBindingsOf dmdl)
+  when needRun $
+    loadBoots flags
+  cash <- get
+  let
+    (smdl, staged, metaCode) = stageModule (gLevels glob') (cachedModules cash) dmdl
+  when needRun $ liftIO $ do
+    -- Find all the errors in the module before running any of its code.
+    _ <- evaluate (rnf (tBindingsOf dmdl))
+    _ <- evaluate (rnf metaCode)
+    -- Run the splices, a definition at a time.
+    forM_ staged $ \ (i, e) -> do
+      r <- try (evaluate (rnf e))
+      case r of
+        Right () -> return ()
+        Left exn -> errorMessage (getSLoc i) $ "exception in compile time code: " ++ show (exn :: SomeException)
+  dumpIf flags Dstage $
+    unless (null staged) $
+      liftIO $ putStrLn $ "staged:\n" ++ showLDefs staged
   t4 <- liftIO getTimeMilli
 
   let tThis = t4 - t3
       tImp = sum tImps
 
-  return ((dmdl, syms, imported, tThis, tImp), tcstate)
+  return ((smdl, syms, imported, tThis, tImp), tcstate)
 
 compileToCombinators :: TModule [LDef] -> TModule [LDef]
 compileToCombinators dmdl =
