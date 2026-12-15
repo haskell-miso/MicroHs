@@ -8,7 +8,9 @@ import Data.Functor.Identity
 import Control.Applicative
 import Control.Monad.Fail
 import Data.Functor
+import Control.Monad(when, unless)
 import Data.List(nub)
+import Data.Maybe(fromMaybe)
 import MicroHs.Expr
 import MicroHs.Ident
 import qualified MicroHs.IdentMap as M
@@ -172,9 +174,65 @@ data TCState = TC {
                  ),
   constraints :: Constraints,           -- constraints that have to be solved
   defaults    :: Defaults,              -- current defaults
-  importQuals :: [IdentModule]          -- qualifiers of imported names, and the current module
+  importQuals :: [IdentModule],         -- qualifiers of imported names, and the current module
+  stage       :: StageState             -- two-level type theory (staging) state
   }
   deriving (Show)
+
+-- The staging state is kept in a separate record, so that the (very frequent)
+-- updates of the other fields of TCState do not get more expensive.
+data StageState = StageState {
+  ssEnabled     :: Bool,                  -- is stage inference done for this module, see useStaging
+  ssCurLevel    :: Level,                 -- stage of the expression being checked
+  ssLevelSubst  :: WM.WordMap Level,      -- solved level variables (not reset by tcReset)
+  ssLevelTable  :: LevelTable,            -- stage of each global value identifier (qualified)
+  ssLocalLevels :: LevelTable,            -- stage of each local variable
+  ssTypeLevels  :: TypeLevelTable,        -- stage signature of each type constructor and class
+  ssDictUses    :: M.Map [Level],         -- the stages at which each dictionary identifier is used
+  ssDictChecks  :: [(SLoc, Ident, [Level])],  -- deferred stage checks of uses of global values and dictionaries
+  ssStagedNodes :: Bool,                  -- were any EStaged nodes created for the current definition
+  ssLevelFixes  :: Int                    -- number of level variables bound so far
+  }
+  deriving (Show)
+
+stagingOn :: TCState -> Bool
+stagingOn = ssEnabled . stage
+curLevel :: TCState -> Level
+curLevel = ssCurLevel . stage
+levelSubst :: TCState -> WM.WordMap Level
+levelSubst = ssLevelSubst . stage
+levelTable :: TCState -> LevelTable
+levelTable = ssLevelTable . stage
+localLevels :: TCState -> LevelTable
+localLevels = ssLocalLevels . stage
+typeLevels :: TCState -> TypeLevelTable
+typeLevels = ssTypeLevels . stage
+dictUses :: TCState -> M.Map [Level]
+dictUses = ssDictUses . stage
+dictChecks :: TCState -> [(SLoc, Ident, [Level])]
+dictChecks = ssDictChecks . stage
+stagedNodes :: TCState -> Bool
+stagedNodes = ssStagedNodes . stage
+levelFixes :: TCState -> Int
+levelFixes = ssLevelFixes . stage
+
+-- The state monad is lazy, so the fields are forced here.  Otherwise an
+-- unevaluated field (e.g., ssLevelFixes, which is only read at the end of a module)
+-- keeps all the earlier versions of the staging state alive.
+modifyStage :: (StageState -> StageState) -> T ()
+modifyStage f = modify $ \ ts -> let ss = f (stage ts) in forceStage ss `seq` ts{ stage = ss }
+
+forceStage :: StageState -> ()
+forceStage (StageState a b c d e f g h i j) =
+  a `seq` b `seq` c `seq` d `seq` e `seq` f `seq` g `seq` h `seq` i `seq` j `seq` ()
+
+type LevelTable = M.Map Level           -- stage of value identifiers; LPoly means any stage
+
+-- The stage signature of a type constructor: the stage of (T a1 ... an)
+-- and the stages of the arguments a1 ... an.
+-- An LVar in a signature is schematic, i.e., instantiated with a fresh variable at each use.
+type LevelSig = (Level, [Level])
+type TypeLevelTable = M.Map LevelSig
 
 -- Hack to avoid cricular module reference.
 -- See comment for SetTCState in Expr
@@ -245,6 +303,120 @@ putDefaults ds = modify $ \ ts -> ts{ defaults = ds }
 
 
 type TRef = Word
+
+-----------------------------------------------
+-- Levels (stages)
+
+putCurLevel :: Level -> T ()
+putCurLevel l = modifyStage $ \ ss -> ss{ ssCurLevel = l }
+
+-- Run an action with a given current stage.
+withLevel :: forall a . Level -> T a -> T a
+withLevel l ta = do
+  o <- gets curLevel
+  if o == l then ta else do
+    putCurLevel l
+    a <- ta
+    putCurLevel o
+    return a
+
+newLevelVar :: T Level
+newLevelVar = LVar . fromIntegral <$> newUniq
+
+-- A stage variable for a part of an expression that can be at another stage
+-- (e.g., a case scrutinee).  Without stage inference everything is at the current stage.
+newStageVar :: T Level
+newStageVar = do
+  ts <- get
+  if stagingOn ts then newLevelVar else return (curLevel ts)
+
+-- Find the representative of a level.
+derefLevel :: Level -> T Level
+derefLevel l@(LVar n) = do
+  m <- gets levelSubst
+  case WM.lookup (fromIntegral n) m of
+    Nothing -> return l
+    Just l' -> do
+      l'' <- derefLevel l'
+      when (l'' /= l') $   -- path compression
+        modifyStage $ \ ss -> ss{ ssLevelSubst = WM.insert (fromIntegral n) l'' (ssLevelSubst ss) }
+      return l''
+derefLevel l = return l
+
+-- Unify two levels.  Returns False if they are different constants.
+unifyLevelM :: Level -> Level -> T Bool
+unifyLevelM a b = do
+  a' <- derefLevel a
+  b' <- derefLevel b
+  case (a', b') of
+    _ | a' == b' -> return True
+    (LVar n, _) -> do { modifyStage $ \ ss -> ss{ ssLevelSubst = WM.insert (fromIntegral n) b' (ssLevelSubst ss), ssLevelFixes = ssLevelFixes ss + 1 }; return True }
+    (_, LVar n) -> do { modifyStage $ \ ss -> ss{ ssLevelSubst = WM.insert (fromIntegral n) a' (ssLevelSubst ss), ssLevelFixes = ssLevelFixes ss + 1 }; return True }
+    (LPoly, _) -> return True     -- should not happen, but be lenient
+    (_, LPoly) -> return True
+    _ -> return False
+
+unifyLevel :: HasCallStack => SLoc -> String -> Level -> Level -> T ()
+unifyLevel loc msg a b = do
+  ok <- unifyLevelM a b
+  unless ok $ do
+    a' <- derefLevel a
+    b' <- derefLevel b
+    tcError loc $ "stage mismatch: " ++ msg ++ " is " ++ showLevel a' ++ " level, but is used at " ++ showLevel b' ++ " level"
+
+-- Make a (possibly polymorphic) table level usable: LPoly gives a fresh variable.
+instLevel :: Level -> T Level
+instLevel LPoly = newLevelVar
+instLevel l = derefLevel l
+
+lookupLevelTable :: Ident -> T (Maybe Level)
+lookupLevelTable i = gets (M.lookup i . levelTable)
+
+-- Look up the stage of a variable, local variables first.
+lookupLevel :: Ident -> T (Maybe Level)
+lookupLevel i = do
+  ml <- gets (M.lookup i . localLevels)
+  case ml of
+    Just _ -> return ml
+    Nothing -> lookupLevelTable i
+
+addLocalLevel :: Ident -> Level -> T ()
+addLocalLevel i l = whenStaging $ modifyStage $ \ ss -> ss{ ssLocalLevels = M.insert i l (ssLocalLevels ss) }
+
+putLocalLevels :: LevelTable -> T ()
+putLocalLevels lt = modifyStage $ \ ss -> ss{ ssLocalLevels = lt }
+
+addLevelTable :: Ident -> Level -> T ()
+addLevelTable i l = modifyStage $ \ ss -> ss{ ssLevelTable = M.insert i l (ssLevelTable ss) }
+
+putLevelTable :: LevelTable -> T ()
+putLevelTable lt = modifyStage $ \ ss -> ss{ ssLevelTable = lt }
+
+lookupTypeLevel :: Ident -> T (Maybe LevelSig)
+lookupTypeLevel i = gets (M.lookup i . typeLevels)
+
+addTypeLevel :: Ident -> LevelSig -> T ()
+addTypeLevel i s = modifyStage $ \ ss -> ss{ ssTypeLevels = M.insert i s (ssTypeLevels ss) }
+
+-- Only do the action when stage inference is on.
+whenStaging :: T () -> T ()
+whenStaging ta = do
+  on <- gets stagingOn
+  when on ta
+
+-- Record that dictionary d is used at the current stage.
+addDictUse :: Ident -> T ()
+addDictUse d = whenStaging $
+  modifyStage $ \ ss -> let l = ssCurLevel ss in l `seq` ss{ ssDictUses = M.insertWith (++) d [l] (ssDictUses ss) }
+
+addDictUses :: Ident -> [Level] -> T ()
+addDictUses d ls = whenStaging $ modifyStage $ \ ss -> ss{ ssDictUses = M.insertWith (++) d ls (ssDictUses ss) }
+
+getDictUses :: Ident -> T [Level]
+getDictUses d = gets (fromMaybe [] . M.lookup d . dictUses)
+
+addDictCheck :: SLoc -> Ident -> [Level] -> T ()
+addDictCheck loc d ls = whenStaging $ modifyStage $ \ ss -> let cs = ssDictChecks ss in cs `seq` ss{ ssDictChecks = (loc, d, ls) : cs }
 
 newUniq :: T TRef
 newUniq = do

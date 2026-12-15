@@ -140,3 +140,11 @@ IOEFileName
 RnfNoErr
 DerivingBuiltin  - - -
 -                itest.ref   -   itest.in   --stdin -q
+Staged1
+Staged2
+Staged3
+Staged4
+StagedInteger
+-                istaged.ref   -   istaged.in   --stdin -q
+StagedInfer
+StagedInferInst

@@ -931,16 +931,20 @@ pAExpr' =
   <|> (EVar   <$> pUQIdentSym)
   <|> pLit
   <|> (lpar *> (eTuple <$> sepBy pExpr comma) <* rpar)
-  <|> (lbra *> (EListish <$> pListish) <* rbra)
+  <|> (lbra *> ((EListish <$> pListish) <|> (bar *> (EQuote <$> pExpr) <* bar)) <* rbra)  -- [| e |] is a quote
   <|> (lpar *> (ESectL <$> pExprOp) <*> (pOperComma <* rpar))
   <|> (lpar *> (ESectR <$> pOperCommaNoMinus) <*> (pExprOp <* rpar))
   <|> (lpar *> (ESelect <$> some pSelect <* rpar))
   <|> (pKeyword "_primitive" *> (ELit noSLoc . LPrim . mkPrimOp <$> pString))
-  <|> (pSpec '@' *> (ETypeArg <$> pAType))
+  -- @t is a type argument and ~e a splice.  They share one alternative, because
+  -- the parser keeps the failure of every alternative it tries until it is done.
+  <|> (satisfyM "@ ~" atOrTilde >>= \ c -> if c == '@' then ETypeArg <$> pAType else ESplice <$> pAExpr)
   <|> (pSpec 'L' *> (uTuple <$> sepBy pExpr comma <* pSpec 'R'))
   <|> pUSummand pExpr
   -- This weirdly slows down parsing
   -- <?> "aexpr"
+  where atOrTilde (TSpec _ c) | c == '@' || c == '~' = Just c
+        atOrTilde _ = Nothing
 
 pListish :: P Listish
 pListish = do
