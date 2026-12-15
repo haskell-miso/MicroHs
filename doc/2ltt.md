@@ -189,6 +189,14 @@ the same stage except under quote/splice, so a single level per term suffices.
 * Dictionaries: the level at which a constraint arises is recorded; a
   constraint solved by a dictionary argument must be at the argument's level,
   and uses of stage restricted instances are checked at the end of the module.
+* Stage inference is only done in a module that can have meta level code
+  (`useStaging`): one with a quotation or a splice, or one that mentions a
+  meta level value or type (e.g. `Code`, or a type synonym for it).  Other
+  modules are checked as without staging, so they cost nothing extra; their
+  definitions get no entries in the stage table, and a use of one of them is
+  checked by its type.  So a function that calls a `foreign import javascript`
+  in such a module is not known to be object level, and using it at compile
+  time fails when the splice runs instead of when type checking.
 
 ### Staging (`src/MicroHs/Stage.hs`)
 
@@ -235,4 +243,4 @@ the user's own C code) cannot be called at compile time.
 `Expr.hs` (`EQuote`, `ESplice`, `EStaged`, `Level`), `Parse.hs`,
 `TCMonad.hs`, `TypeCheck.hs`, `Desugar.hs`, `Stage.hs` (new), `Compile.hs`,
 `Flags.hs` (`-ddump-stage`), `lib/Primitives.hs` (`Code`), `lib/Staged.hs` (new),
-`tests/Staged*.hs`, `tests/stagederr.test`, `tests/istaged.in`.
+`tests/Staged*.hs`, `tests/Error119.hs`-`tests/Error122.hs`, `tests/istaged.in`.

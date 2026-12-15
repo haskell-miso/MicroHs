@@ -182,6 +182,7 @@ data TCState = TC {
 -- The staging state is kept in a separate record, so that the (very frequent)
 -- updates of the other fields of TCState do not get more expensive.
 data StageState = StageState {
+  ssEnabled     :: Bool,                  -- is stage inference done for this module, see useStaging
   ssCurLevel    :: Level,                 -- stage of the expression being checked
   ssLevelSubst  :: WM.WordMap Level,      -- solved level variables (not reset by tcReset)
   ssLevelTable  :: LevelTable,            -- stage of each global value identifier (qualified)
@@ -194,6 +195,8 @@ data StageState = StageState {
   }
   deriving (Show)
 
+stagingOn :: TCState -> Bool
+stagingOn = ssEnabled . stage
 curLevel :: TCState -> Level
 curLevel = ssCurLevel . stage
 levelSubst :: TCState -> WM.WordMap Level
@@ -213,8 +216,15 @@ stagedNodes = ssStagedNodes . stage
 levelFixes :: TCState -> Int
 levelFixes = ssLevelFixes . stage
 
+-- The state monad is lazy, so the fields are forced here.  Otherwise an
+-- unevaluated field (e.g., ssLevelFixes, which is only read at the end of a module)
+-- keeps all the earlier versions of the staging state alive.
 modifyStage :: (StageState -> StageState) -> T ()
-modifyStage f = modify $ \ ts -> ts{ stage = f (stage ts) }
+modifyStage f = modify $ \ ts -> let ss = f (stage ts) in forceStage ss `seq` ts{ stage = ss }
+
+forceStage :: StageState -> ()
+forceStage (StageState a b c d e f g h i j) =
+  a `seq` b `seq` c `seq` d `seq` e `seq` f `seq` g `seq` h `seq` i `seq` j `seq` ()
 
 type LevelTable = M.Map Level           -- stage of value identifiers; LPoly means any stage
 
@@ -304,13 +314,21 @@ putCurLevel l = modifyStage $ \ ss -> ss{ ssCurLevel = l }
 withLevel :: forall a . Level -> T a -> T a
 withLevel l ta = do
   o <- gets curLevel
-  putCurLevel l
-  a <- ta
-  putCurLevel o
-  return a
+  if o == l then ta else do
+    putCurLevel l
+    a <- ta
+    putCurLevel o
+    return a
 
 newLevelVar :: T Level
 newLevelVar = LVar . fromIntegral <$> newUniq
+
+-- A stage variable for a part of an expression that can be at another stage
+-- (e.g., a case scrutinee).  Without stage inference everything is at the current stage.
+newStageVar :: T Level
+newStageVar = do
+  ts <- get
+  if stagingOn ts then newLevelVar else return (curLevel ts)
 
 -- Find the representative of a level.
 derefLevel :: Level -> T Level
@@ -363,7 +381,7 @@ lookupLevel i = do
     Nothing -> lookupLevelTable i
 
 addLocalLevel :: Ident -> Level -> T ()
-addLocalLevel i l = modifyStage $ \ ss -> ss{ ssLocalLevels = M.insert i l (ssLocalLevels ss) }
+addLocalLevel i l = whenStaging $ modifyStage $ \ ss -> ss{ ssLocalLevels = M.insert i l (ssLocalLevels ss) }
 
 putLocalLevels :: LevelTable -> T ()
 putLocalLevels lt = modifyStage $ \ ss -> ss{ ssLocalLevels = lt }
@@ -380,19 +398,25 @@ lookupTypeLevel i = gets (M.lookup i . typeLevels)
 addTypeLevel :: Ident -> LevelSig -> T ()
 addTypeLevel i s = modifyStage $ \ ss -> ss{ ssTypeLevels = M.insert i s (ssTypeLevels ss) }
 
+-- Only do the action when stage inference is on.
+whenStaging :: T () -> T ()
+whenStaging ta = do
+  on <- gets stagingOn
+  when on ta
+
 -- Record that dictionary d is used at the current stage.
 addDictUse :: Ident -> T ()
-addDictUse d = do
-  modifyStage $ \ ss -> ss{ ssDictUses = M.insertWith (++) d [ssCurLevel ss] (ssDictUses ss) }
+addDictUse d = whenStaging $
+  modifyStage $ \ ss -> let l = ssCurLevel ss in l `seq` ss{ ssDictUses = M.insertWith (++) d [l] (ssDictUses ss) }
 
 addDictUses :: Ident -> [Level] -> T ()
-addDictUses d ls = modifyStage $ \ ss -> ss{ ssDictUses = M.insertWith (++) d ls (ssDictUses ss) }
+addDictUses d ls = whenStaging $ modifyStage $ \ ss -> ss{ ssDictUses = M.insertWith (++) d ls (ssDictUses ss) }
 
 getDictUses :: Ident -> T [Level]
 getDictUses d = gets (fromMaybe [] . M.lookup d . dictUses)
 
 addDictCheck :: SLoc -> Ident -> [Level] -> T ()
-addDictCheck loc d ls = modifyStage $ \ ss -> ss{ ssDictChecks = (loc, d, ls) : ssDictChecks ss }
+addDictCheck loc d ls = whenStaging $ modifyStage $ \ ss -> let cs = ssDictChecks ss in cs `seq` ss{ ssDictChecks = (loc, d, ls) : cs }
 
 newUniq :: T TRef
 newUniq = do

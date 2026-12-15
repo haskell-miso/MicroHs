@@ -41,7 +41,7 @@ module MicroHs.Expr(
   eLetB,
   lhsToType,
   subst, allBinders,
-  allVarsExpr, allVarsBind, allVarsEqns, allVarsPat,
+  allVarsExpr, allVarsBind, DList, composeMap, allVarsEqns, allVarsPat,
   setSLocExpr,
   errorMessage,
   Assoc(..), Fixity,

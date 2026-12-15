@@ -50,7 +50,7 @@ import MicroHs.Parse
 import MicroHs.Stage
 import MicroHs.StateIO
 import MicroHs.SymTab
-import MicroHs.TCMonad(TCState)
+import MicroHs.TCMonad(TCState, stagingOn)
 import MicroHs.TypeCheck
 import MicroHs.Version
 import Mhs.Text.PrettyPrint.HughesPJLiteClass(prettyShow)
@@ -279,12 +279,16 @@ compileModuleP flags impt mdl@(EModule _ _ defs) = do
   -- in the object level definitions, and separate out the meta level definitions.
   -- The splices are run by the runtime system, which needs all the code they can
   -- reach, so the real modules of the boot modules have to be there.
-  let needRun = any (hasSplice . snd) (tBindingsOf dmdl)
+  -- Only a module with stage inference can have meta level code or splices (see useStaging).
+  -- Other modules are not looked at here, so that their desugaring stays lazy.
+  let staging = stagingOn tcstate
+      needRun = staging && any (hasSplice . snd) (tBindingsOf dmdl)
   when needRun $
     loadBoots flags
   cash <- get
   let
-    (smdl, staged, metaCode) = stageModule (gLevels glob') (cachedModules cash) dmdl
+    (smdl, staged, metaCode) | staging = stageModule (gLevels glob') (cachedModules cash) dmdl
+                             | otherwise = (dmdl, [], [])
   when needRun $ liftIO $ do
     -- Find all the errors in the module before running any of its code.
     _ <- evaluate (rnf (tBindingsOf dmdl))

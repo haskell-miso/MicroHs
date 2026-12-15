@@ -405,6 +405,7 @@ mkTCState mdlName globs mdls =
           defaults = dflts,
           importQuals = quals,
           stage = StageState {
+            ssEnabled = False,
             ssCurLevel = LObj,
             ssLevelSubst = WM.empty,
             ssLevelTable = gLevels globs,
@@ -1010,9 +1011,10 @@ extValE :: HasCallStack =>
            Ident -> EType -> Expr -> T ()
 extValE i t e =
   -- local variables are bound at the current stage
-  modify $ \ ts -> let ss = stage ts in
-                   ts{ valueTable = stInsertLcl i (Entry e t) (valueTable ts),
-                       stage = ss{ ssLocalLevels = M.insert i (ssCurLevel ss) (ssLocalLevels ss) } }
+  modify $ \ ts -> let ss = stage ts
+                       ts' = ts{ valueTable = stInsertLcl i (Entry e t) (valueTable ts) } in
+                   if ssEnabled ss then ts'{ stage = ss{ ssLocalLevels = M.insert i (ssCurLevel ss) (ssLocalLevels ss) } }
+                   else ts'
 
 -- Extend the global symbol table with i = e :: t
 -- Add both qualified and unqualified versions of i.
@@ -1080,7 +1082,8 @@ withExtVal i t ta = do
   lenv <- gets localLevels
   extVal i t
   a <- ta
-  modify $ \ ts -> ts{ valueTable = venv, stage = (stage ts){ ssLocalLevels = lenv } }
+  modify $ \ ts -> if stagingOn ts then ts{ valueTable = venv, stage = (stage ts){ ssLocalLevels = lenv } }
+                   else ts{ valueTable = venv }
   return a
 
 withExtVals :: forall a . HasCallStack =>
@@ -1090,7 +1093,8 @@ withExtVals env ta = do
   lenv <- gets localLevels
   extVals env
   a <- ta
-  modify $ \ ts -> ts{ valueTable = venv, stage = (stage ts){ ssLocalLevels = lenv } }
+  modify $ \ ts -> if stagingOn ts then ts{ valueTable = venv, stage = (stage ts){ ssLocalLevels = lenv } }
+                   else ts{ valueTable = venv }
   return a
 
 withExtTyps :: forall a . [IdKind] -> T a -> T a
@@ -1118,6 +1122,7 @@ tcDefs flags impt ds = do
 --  tcTrace ("tcDefs 2:\n" ++ showEDefs dst)
   mapM_ addTypeAndData dst                            -- add typedefinitions to the symbol table
   addTypeLevels dst                                   -- compute the stage signatures of types and classes
+  useStaging ds                                       -- is stage inference needed
   dste <- tcExpandClassInst flags impt dst            -- expand class&instance, do deriving
 --  tcTrace ("tcDefs 3:\n" ++ showEDefs dste)
   setDefault dste                                     -- set current defaults
@@ -2044,7 +2049,8 @@ tcExpr mt ae =
 tcExprR :: HasCallStack =>
            Expected -> Expr -> T Expr
 tcExprR mt ae = do
-  mc <- stageCoercion mt ae
+  on <- gets stagingOn
+  mc <- if on then stageCoercion mt ae else return Nothing
   case mc of
     Just ae' -> tcExpr mt ae'
     Nothing  -> tcExprS mt ae
@@ -2154,7 +2160,7 @@ tcExprS mt ae =
       -- The scrutinee (and the patterns and guards) can be at a different stage
       -- than the case expression itself.
       cur <- gets curLevel
-      ls <- newLevelVar
+      ls <- newStageVar
       ((ea, ta), bs) <- withLevel ls $ solveLocalConstraints $ tInferExpr a
       tt <- tGetExpType mt
       let ea' = eLetB (eBinds bs) ea
@@ -2243,7 +2249,7 @@ tcExprS mt ae =
     EIf e1 e2 e3 -> do
       -- The condition can be at a different stage than the branches.
       cur <- gets curLevel
-      lc <- newLevelVar
+      lc <- newStageVar
       e1' <- withLevel lc $ tCheckExpr (tBool (getSLoc e1)) e1
       same <- sameLevel lc cur
       let wrap t e | same = return e
@@ -3281,7 +3287,7 @@ tcBindsL axbs ta =
   withFixes [ (i, fx) | Infix fx is <- axbs, i <- is ] $ do
   xbs <- concat <$> mapM (dsPatBind <=< dsEFieldsBind) axbs
   cur <- gets curLevel
-  lb <- newLevelVar
+  lb <- newStageVar
   let
     getSign (Sign is t) = do
       tt <- withTypeTable $ tCheckTypeTImpl QImpl kType t >>= expandSyn
@@ -4425,6 +4431,122 @@ exprIdentM (ECon c) = Just (conIdent c)
 exprIdentM (EApp f _) = exprIdentM f
 exprIdentM _ = Nothing
 
+-- Stage inference is only needed in a module that can have meta level code, i.e., one
+-- with a quotation or a splice, or one that mentions a meta level value or type (e.g. Code).
+-- Without these everything in the module is stage polymorphic, so stage inference is
+-- turned off.  Then the definitions get no entries in the stage table, and other modules
+-- check their uses by their types (see useLevelE).
+useStaging :: [EDef] -> T ()
+useStaging ds = do
+  ts <- get
+  let levels = levelTable ts
+      tlevels = typeLevels ts
+      syns = synTable ts
+      lookupQ i tbl =
+        case stLookupST i tbl of
+          STOne e -> [e]
+          STMany es -> es
+          STNone -> []
+      metaValue qi = M.lookup qi levels == Just LMeta
+      metaType qi =
+        case M.lookup qi tlevels of
+          Just (r, as) -> LMeta `elem` (r : as)
+          Nothing ->
+            case M.lookup qi syns of
+              Just t -> any metaType (allVarsExpr t)
+              Nothing -> False
+      isMeta i =
+        i == identCode ||
+        any metaValue [ qi | Entry e _ <- lookupQ i (valueTable ts), Just qi <- [exprIdentM e] ] ||
+        any metaType  [ qi | Entry e _ <- lookupQ i (typeTable ts),  Just qi <- [exprIdentM e] ]
+      is = M.keys $ M.fromList [ (i, ()) | i <- composeMap mentionsDef ds [] ]
+  modifyStage $ \ ss -> ss{ ssEnabled = any isMeta is }
+
+-- The identifiers a definition mentions, in expressions and in types.
+-- A quotation or a splice counts as a mention of Code.
+mentionsDef :: EDef -> DList Ident
+mentionsDef adef =
+  case adef of
+    Data _ cs ds -> composeMap mentionsConstr cs . composeMap mentionsDeriving ds
+    Newtype _ c ds -> mentionsConstr c . composeMap mentionsDeriving ds
+    Type _ t -> mentionsExpr t
+    Fcn _ eqns -> composeMap mentionsEqn eqns
+    PatBind p e -> mentionsExpr p . mentionsExpr e
+    Sign _ t -> mentionsExpr t
+    ForImp _ _ _ _ t -> mentionsExpr t
+    ForExp _ _ e t -> mentionsExpr e . mentionsExpr t
+    Class ctx _ _ bs -> composeMap mentionsExpr ctx . composeMap mentionsDef bs
+    Instance ct bs bs' -> mentionsExpr ct . composeMap mentionsDef bs . composeMap mentionsDef bs'
+    Default _ ts -> composeMap mentionsExpr ts
+    Pattern _ p meqns -> mentionsExpr p . maybe id (composeMap mentionsEqn) meqns
+    StandDeriving s _ ct -> mentionsStrategy s . mentionsExpr ct
+    DfltSign _ t -> mentionsExpr t
+    _ -> id
+  where
+    mentionsConstr (Constr _ ctx _ _ fs) =
+      composeMap mentionsExpr ctx . composeMap (mentionsExpr . snd) (either id (map snd) fs)
+    mentionsDeriving (Deriving s cts) = mentionsStrategy s . composeMap (mentionsExpr . snd) cts
+    mentionsStrategy (DerVia t) = mentionsExpr t
+    mentionsStrategy _ = id
+
+mentionsEqn :: Eqn -> DList Ident
+mentionsEqn (Eqn ps alts) = composeMap mentionsExpr ps . mentionsAlts alts
+
+mentionsAlts :: EAlts -> DList Ident
+mentionsAlts (EAlts alts bs) =
+  composeMap (\ (ss, e) -> composeMap mentionsStmt ss . mentionsExpr e) alts . composeMap mentionsDef bs
+
+mentionsStmt :: EStmt -> DList Ident
+mentionsStmt (SBind p e) = mentionsExpr p . mentionsExpr e
+mentionsStmt (SThen e) = mentionsExpr e
+mentionsStmt (SLet bs) = composeMap mentionsDef bs
+mentionsStmt (SRec ss) = composeMap mentionsStmt ss
+
+mentionsExpr :: Expr -> DList Ident
+mentionsExpr aexpr =
+  case aexpr of
+    EVar i -> (i :)
+    EApp f a -> mentionsExpr f . mentionsExpr a
+    EOper e ies -> mentionsExpr e . composeMap (\ (i, e') -> (i :) . mentionsExpr e') ies
+    ELam _ qs -> composeMap mentionsEqn qs
+    ELit _ _ -> id
+    EQLit _ _ _ -> id
+    ECase e as -> mentionsExpr e . composeMap (\ (p, alts) -> mentionsExpr p . mentionsAlts alts) as
+    ELet bs e -> composeMap mentionsDef bs . mentionsExpr e
+    ETuple es -> composeMap mentionsExpr es
+    EParen e -> mentionsExpr e
+    EListish l -> listish l
+    EDo _ ss -> composeMap mentionsStmt ss
+    ESectL e i -> (i :) . mentionsExpr e
+    ESectR i e -> (i :) . mentionsExpr e
+    EIf e1 e2 e3 -> mentionsExpr e1 . mentionsExpr e2 . mentionsExpr e3
+    EMultiIf alts -> mentionsAlts alts
+    ESign e t -> mentionsExpr e . mentionsExpr t
+    ENegApp e -> mentionsExpr e
+    EUpdate e fs -> mentionsExpr e . composeMap field fs
+    ESelect _ -> id
+    ETypeArg t -> mentionsExpr t
+    EQuote e -> (identCode :) . mentionsExpr e
+    ESplice e -> (identCode :) . mentionsExpr e
+    EStaged _ _ _ e -> mentionsExpr e
+    EAt _ p -> mentionsExpr p
+    EViewPat e p -> mentionsExpr e . mentionsExpr p
+    ELazy _ p -> mentionsExpr p
+    EOr ps -> composeMap mentionsExpr ps
+    EForall _ _ t -> mentionsExpr t
+    EUVar _ -> id
+    EQVar e t -> mentionsExpr e . mentionsExpr t
+    ECon c -> (conIdent c :)
+  where
+    field (EField _ e) = mentionsExpr e
+    field _ = id
+    listish (LList es) = composeMap mentionsExpr es
+    listish (LCompr e ss) = mentionsExpr e . composeMap mentionsStmt ss
+    listish (LFrom e) = mentionsExpr e
+    listish (LFromTo e1 e2) = mentionsExpr e1 . mentionsExpr e2
+    listish (LFromThen e1 e2) = mentionsExpr e1 . mentionsExpr e2
+    listish (LFromThenTo e1 e2 e3) = mentionsExpr e1 . mentionsExpr e2 . mentionsExpr e3
+
 -- Compute the stage signatures of the data types and classes defined in this module.
 -- Each type gets a fresh signature, then the constructor fields (method types)
 -- are traversed, and finally the remaining stage variables are made schematic.
@@ -4488,7 +4610,7 @@ instTypeLevelSig i l = do
 
 -- Check that a (type) signature can be at stage l.
 tcTypeLevelSig :: SLoc -> Level -> EType -> T ()
-tcTypeLevelSig loc l t = tcTypeLevel [] loc l t
+tcTypeLevelSig loc l t = whenStaging $ tcTypeLevel [] loc l t
 
 -- Check the stage structure of a type, which is at stage l.
 -- The environment gives the stages of bound type variables.
@@ -4690,7 +4812,7 @@ mkStaged l1 l2 mt e = do
 useLevelE :: SLoc -> Expr -> EType -> T ()
 useLevelE loc e t = do
   ts <- get
-  when (tcMode ts == TCExpr) $ do
+  when (stagingOn ts && tcMode ts == TCExpr) $ do
     let ss = stage ts
         cur = ssCurLevel ss
         i = exprIdent e
@@ -4711,7 +4833,7 @@ useLevelE loc e t = do
 
 -- Add the stage of a constructor (or method) of the type (class) tycon.
 addConLevel :: Ident -> Ident -> T ()
-addConLevel tycon c = do
+addConLevel tycon c = whenStaging $ do
   mn <- gets moduleName
   msig <- lookupTypeLevel (qualIdent mn tycon)
   let l = case msig of
@@ -4724,7 +4846,7 @@ addConLevel tycon c = do
 addDefLevel :: EDef -> T ()
 addDefLevel d =
   case d of
-    Fcn i _ | not (isConIdent i) -> do
+    Fcn i _ | not (isConIdent i) -> whenStaging $ do
       l <- newLevelVar
       k <- defKey i
       addLevelTable k l
@@ -4745,9 +4867,11 @@ defKey i = do
 -- Get the stage (variable) of a top level definition.
 defLevel :: Ident -> T Level
 defLevel i = do
-  k <- defKey i
-  ml <- lookupLevelTable k
-  maybe newLevelVar instLevel ml
+  on <- gets stagingOn
+  if not on then gets curLevel else do
+    k <- defKey i
+    ml <- lookupLevelTable k
+    maybe newLevelVar instLevel ml
 
 -- Resolve the stages of the top level definitions.
 -- While checking, a use of a global definition whose stage is still a variable is
