@@ -1,0 +1,5 @@
+./Error129.hs:6:11: error: low code: the variable map must have a value type or a first order function type, not (Int -> Int) -> [Int] -> [Int]
+  |
+6 | f xs = [| map (\ x -> x + 1) ~xs |]
+  |           ^
+

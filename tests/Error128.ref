@@ -1,0 +1,5 @@
+./Error128.hs:6:8: error: low code: the type of a quotation must have a value type or a first order function type, not (Int -> Int) -> Int
+  |
+6 | f = [| \ g -> g 1 |]
+  |        ^
+

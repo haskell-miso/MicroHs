@@ -1,0 +1,5 @@
+./Error131.hs:6:1: error: stage mismatch: the type a is meta level, but is used at object level
+  |
+6 | h x = [| ~x + ~x |]
+  | ^
+

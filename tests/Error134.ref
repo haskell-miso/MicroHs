@@ -1,0 +1,5 @@
+./Error134.hs:6:18: error: low code: the variable x must have a value type or a first order function type, not Low Int
+  |
+6 | f x = [| let y = x in y |]
+  |                  ^
+

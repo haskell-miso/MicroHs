@@ -1,0 +1,5 @@
+./Error132.hs:7:11: error: only Low code can be spliced into low code
+  |
+7 | f c = [| ~c + 1 |]
+  |           ^
+

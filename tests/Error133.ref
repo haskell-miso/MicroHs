@@ -1,0 +1,5 @@
+./Error133.hs:6:1: error: staging error: cannot use Data.List.length in low code: it is not a primitive (low code can only use primitives, constructors, and local definitions)
+  |
+6 | f x = [| length [~x] |]
+  | ^
+
