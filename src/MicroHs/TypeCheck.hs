@@ -528,10 +528,13 @@ addDict (i, c) = do
   c' <- derefUVar c
   if null (metaTvs [c']) then
     addInstDict i c'
-   else
+   else do
     -- With constraint variables we might get unification variables.
     -- We stash them away in hope that we will learn more later.
     addMetaDict i c'
+    -- But the parts (of a tuple, or superclasses) without them can be used now.
+    ics <- expandDict (EVar i) c'
+    addInstTable [ ic | ic@(_, _, ctx, ct, _) <- ics, null (metaTvs (ct : ctx)), fst (getApp ct) /= identTypeEq ]
 
 addInstDict :: HasCallStack => Ident -> EConstraint -> T ()
 addInstDict di c = do
