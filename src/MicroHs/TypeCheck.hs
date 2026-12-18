@@ -532,9 +532,13 @@ addDict (i, c) = do
     -- With constraint variables we might get unification variables.
     -- We stash them away in hope that we will learn more later.
     addMetaDict i c'
-    -- But the parts (of a tuple, or superclasses) without them can be used now.
-    ics <- expandDict (EVar i) c'
-    addInstTable [ ic | ic@(_, _, ctx, ct, _) <- ics, null (metaTvs (ct : ctx)), fst (getApp ct) /= identTypeEq ]
+    -- But the components of a tuple without them can be used now.
+    case getAppM c' of
+      Just (iCls, cs) | isJust (getTupleConstr iCls) -> do
+        ics <- concat <$> sequence [ expandDict (mkTupleSel k (length cs) `EApp` EVar i) ck
+                                   | (k, ck) <- zip [0..] cs, null (metaTvs [ck]) ]
+        addInstTable [ ic | ic@(_, _, _, ct, _) <- ics, fst (getApp ct) /= identTypeEq ]
+      _ -> return ()
 
 addInstDict :: HasCallStack => Ident -> EConstraint -> T ()
 addInstDict di c = do
