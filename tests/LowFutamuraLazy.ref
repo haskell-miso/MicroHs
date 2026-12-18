@@ -38,11 +38,11 @@
                                        ICons y ys -> case ys of
                                            ICons y_1 ys_1 -> let x1_4 :: Res = rt 0 y_1 INil st
                                              in case x1_4 of
-                                                  Res v s -> case v of
+                                                  Res v_3 s -> case v_3 of
                                                       RNil -> Res RNil s
                                                       RCons h_2 t -> let x1_6 :: Res = rt 0 y INil s
                                                         in case x1_6 of
-                                                             Res v_1 s_1 -> case v_1 of
+                                                             Res v_6 s_1 -> case v_6 of
                                                                  RNil -> Res RNil s_1
                                                                  RCons h_3 t_1 -> case s_1 of
                                                                      St next h_4 -> let s1 :: St = St (next + 1) (store h_4 next (Thunk 3 (ICons h_3 (ICons h_2 INil))))
@@ -58,10 +58,10 @@
                                        ICons y_2 ys_2 -> case ys_2 of
                                            ICons y_3 ys_3 -> let x1_12 :: Res = rt 0 y_3 INil st
                                              in case x1_12 of
-                                                  Res v_2 s_2 -> let x1_13 :: Res = rt 0 y_2 INil s_2
+                                                  Res v_13 s_2 -> let x1_13 :: Res = rt 0 y_2 INil s_2
                                                     in case x1_13 of
-                                                         Res v_3 s_3 -> case v_2 of
-                                                             RInt i -> case v_3 of
+                                                         Res v_15 s_3 -> case v_13 of
+                                                             RInt i -> case v_15 of
                                                                  RInt i_1 -> let x_1 :: Int = i + i_1
                                                                    in Res (RInt x_1) s_3
                                                                  _ -> fail "\"./LowFutamuraLazy.hs\",365:32"
@@ -71,10 +71,10 @@
                                True -> case xs of
                                    ICons y_4 ys_4 -> let x1_17 :: Res = rt 0 y_4 INil st
                                      in case x1_17 of
-                                          Res v_4 s_4 -> case v_4 of
+                                          Res v_20 s_4 -> case v_20 of
                                               RNil -> Res RNil s_4
-                                              RCons h_6 t_2 -> let j :: RV -> St -> Res = \ (v_5 :: RV) (s_5 :: St) ->
-                                                      case v_5 of
+                                              RCons h_6 t_2 -> let j :: RV -> St -> Res = \ (v_22 :: RV) (s_5 :: St) ->
+                                                      case v_22 of
                                                         RNil -> Res RNil s_5
                                                         RCons h_7 t_3 -> case s_5 of
                                                             St next_2 h_8 -> let s1_2 :: St = St (next_2 + 1) (store h_8 next_2 (Thunk 3 (ICons h_7 (ICons h_6 INil))))
@@ -83,11 +83,11 @@
                                                                      in let x_2 :: RV = RCons next_2 next_3
                                                                         in Res x_2 s1_3
                                                         _ -> fail "\"./LowFutamuraLazy.hs\",364:33"
-                                                in case v_4 of
+                                                in case v_20 of
                                                      RNil -> j RNil s_4
                                                      RCons h_10 t_4 -> let x1_23 :: Res = rt 0 t_4 INil s_4
                                                        in case x1_23 of
-                                                            Res v_6 s_6 -> j v_6 s_6
+                                                            Res v_28 s_6 -> j v_28 s_6
                                                      _ -> fail "\"./LowFutamuraLazy.hs\",364:33"
                                               _ -> fail "\"./LowFutamuraLazy.hs\",364:33"
                                    _ -> fail "\"./LowFutamuraLazy.hs\",384:34"
@@ -110,11 +110,11 @@
                 True -> case st of
                     St x3 h_15 -> let x1_31 :: Cell = fetch h_15 a_2
                       in case x1_31 of
-                           Done v_7 -> Res v_7 st
+                           Done v_35 -> Res v_35 st
                            Thunk d_1 cs -> let x1_32 :: Res = rt (d_1 + 1) 0 cs st
                              in case x1_32 of
-                                  Res v_8 st1 -> case st1 of
-                                      St n1 h1 -> Res v_8 (St n1 (store h1 a_2 (Done v_8)))
+                                  Res v_36 st1 -> case st1 of
+                                      St n1 h1 -> Res v_36 (St n1 (store h1 a_2 (Done v_36)))
         in let x1_40 :: Res = let x1_34 :: St = St 1 Empty
                in case x1_34 of
                     St next_8 h_16 -> let s1_8 :: St = St (next_8 + 1) (store h_16 next_8 (Done RNil))
@@ -125,20 +125,20 @@
                                       case n_1 == 0 of
                                         False -> let x1_36 :: Res = rt 0 xs_1 INil st_1
                                           in case x1_36 of
-                                               Res v_9 s_7 -> case v_9 of
+                                               Res v_40 s_7 -> case v_40 of
                                                    RNil -> Res (RInt 0) s_7
                                                    RCons h_18 t_5 -> let x_5 :: Int = n_1 - 1
                                                      in nth t_5 x_5 s_7
                                                    _ -> fail "\"./LowFutamuraLazy.hs\",364:33"
                                         True -> let x1_38 :: Res = rt 0 xs_1 INil st_1
                                           in case x1_38 of
-                                               Res v_10 s_8 -> case v_10 of
+                                               Res v_43 s_8 -> case v_43 of
                                                    RNil -> Res (RInt 0) s_8
                                                    RCons h_19 t_6 -> rt 0 h_19 INil s_8
                                                    _ -> fail "\"./LowFutamuraLazy.hs\",364:33"
                                 in nth next_8 n s1_9
            in case x1_40 of
-                Res v_11 x4 -> case v_11 of
+                Res v_45 x4 -> case v_45 of
                     RInt i_2 -> i_2
                     _ -> fail "\"./LowFutamuraLazy.hs\",823:39"
 ---- pfibs, compact C
@@ -194,12 +194,12 @@ static Heap * store(Heap * h_1, int64_t a_1, Cell * c_1) {
   }
 }
 static Res * rt(int64_t c_2, int64_t a_2, Ints * xs, St * st);
-static Res * j(int64_t h_6, int64_t t_2, RV * v_5, St * s_5) {
-  if (v_5->tag == RV_RNil) return C_Res(C_RNil(), s_5);
+static Res * j(int64_t h_6, int64_t t_2, RV * v_22, St * s_5) {
+  if (v_22->tag == RV_RNil) return C_Res(C_RNil(), s_5);
   int64_t next_2 = s_5->u.St.f0;
-  St * s1_2 = C_St((next_2 + 1), store(s_5->u.St.f1, next_2, C_Thunk(3, C_ICons(v_5->u.RCons.f0, C_ICons(h_6, C_INil())))));
+  St * s1_2 = C_St((next_2 + 1), store(s_5->u.St.f1, next_2, C_Thunk(3, C_ICons(v_22->u.RCons.f0, C_ICons(h_6, C_INil())))));
   int64_t next_3 = s1_2->u.St.f0;
-  St * s1_3 = C_St((next_3 + 1), store(s1_2->u.St.f1, next_3, C_Thunk(4, C_ICons(v_5->u.RCons.f1, C_ICons(t_2, C_INil())))));
+  St * s1_3 = C_St((next_3 + 1), store(s1_2->u.St.f1, next_3, C_Thunk(4, C_ICons(v_22->u.RCons.f1, C_ICons(t_2, C_INil())))));
   return C_Res(C_RCons(next_2, next_3), s1_3);
 }
 static Res * rt(int64_t c_2, int64_t a_2, Ints * xs, St * st) {
@@ -207,9 +207,9 @@ static Res * rt(int64_t c_2, int64_t a_2, Ints * xs, St * st) {
     Cell * x1_31 = fetch(st->u.St.f1, a_2);
     if (x1_31->tag == Cell_Done) return C_Res(x1_31->u.Done.f0, st);
     Res * x1_32 = rt((x1_31->u.Thunk.f0 + 1), 0, x1_31->u.Thunk.f1, st);
-    RV * v_8 = x1_32->u.Res.f0;
+    RV * v_36 = x1_32->u.Res.f0;
     St * s0 = x1_32->u.Res.f1;
-    return C_Res(v_8, C_St(s0->u.St.f0, store(s0->u.St.f1, a_2, C_Done(v_8))));
+    return C_Res(v_36, C_St(s0->u.St.f0, store(s0->u.St.f1, a_2, C_Done(v_36))));
   } else {
     int64_t d = (c_2 - 1);
     if ((d == 0)) {
@@ -226,11 +226,11 @@ static Res * rt(int64_t c_2, int64_t a_2, Ints * xs, St * st) {
       return C_Res(C_RCons(next_4, next_5), s1_5);
     } else if ((d == 2)) {
       Res * x1_17 = rt(0, xs->u.ICons.f0, C_INil(), st);
-      RV * v_4 = x1_17->u.Res.f0;
+      RV * v_20 = x1_17->u.Res.f0;
       St * s_4 = x1_17->u.Res.f1;
-      if (v_4->tag == RV_RNil) return C_Res(C_RNil(), s_4);
-      Res * x1_23 = rt(0, v_4->u.RCons.f1, C_INil(), s_4);
-      return j(v_4->u.RCons.f0, v_4->u.RCons.f1, x1_23->u.Res.f0, x1_23->u.Res.f1);
+      if (v_20->tag == RV_RNil) return C_Res(C_RNil(), s_4);
+      Res * x1_23 = rt(0, v_20->u.RCons.f1, C_INil(), s_4);
+      return j(v_20->u.RCons.f0, v_20->u.RCons.f1, x1_23->u.Res.f0, x1_23->u.Res.f1);
     } else if ((d == 3)) {
       Ints * s1 = xs->u.ICons.f1;
       Res * x1_12 = rt(0, s1->u.ICons.f0, C_INil(), st);
@@ -303,10 +303,10 @@ static RV *C_RCons(int64_t a0, int64_t a1) { RV *p = malloc(sizeof *p); p->tag =
 static Cell *heap[1 << 20]; static int64_t hp;
 static int64_t alloc(Cell *c) { heap[hp] = c; return hp++; }
 static RV * rt(int64_t c_2, int64_t a_2, Ints * xs);
-static RV * j(int64_t h_6, int64_t t_2, RV * v_5) {
-  if (v_5->tag == RV_RNil) return C_RNil();
-  int64_t next_2 = alloc(C_Thunk(3, C_ICons(v_5->u.RCons.f0, C_ICons(h_6, C_INil()))));
-  int64_t next_3 = alloc(C_Thunk(4, C_ICons(v_5->u.RCons.f1, C_ICons(t_2, C_INil()))));
+static RV * j(int64_t h_6, int64_t t_2, RV * v_22) {
+  if (v_22->tag == RV_RNil) return C_RNil();
+  int64_t next_2 = alloc(C_Thunk(3, C_ICons(v_22->u.RCons.f0, C_ICons(h_6, C_INil()))));
+  int64_t next_3 = alloc(C_Thunk(4, C_ICons(v_22->u.RCons.f1, C_ICons(t_2, C_INil()))));
   return C_RCons(next_2, next_3);
 }
 static RV * rt(int64_t c_2, int64_t a_2, Ints * xs) {
